@@ -1,0 +1,441 @@
+<Window x:Class="TvPlayer.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:TvPlayer"
+        xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
+        Title="TV Player" Width="1280" Height="800" MinWidth="920" MinHeight="580"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource BgBrush}"
+        FontFamily="{StaticResource UiFont}" Foreground="{StaticResource TextBrush}"
+        TextOptions.TextFormattingMode="Display" UseLayoutRounding="True"
+        AllowDrop="True" Drop="OnDrop" PreviewKeyDown="OnKeyDown">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1"
+                      CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        <Storyboard x:Key="SpinStoryboard" RepeatBehavior="Forever">
+            <DoubleAnimation Storyboard.TargetName="SpinRotate" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:1"/>
+        </Storyboard>
+
+        <!-- Cartão de dispositivo (igual ao da ScreenCast) -->
+        <DataTemplate x:Key="DeviceTemplate" DataType="{x:Type local:DeviceItem}">
+            <Button Click="Device_Click" Tag="{Binding}" Margin="0,0,0,10" Cursor="Hand" Foreground="{StaticResource TextBrush}" Focusable="False">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Card" CornerRadius="14" Padding="14,12" Background="{StaticResource Surface2Brush}"
+                                BorderBrush="{StaticResource LineBrush}" BorderThickness="1">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Card" Property="Background" Value="{StaticResource Surface3Brush}"/>
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource AccentSolidBrush}"/>
+                            </Trigger>
+                            <DataTrigger Binding="{Binding State}" Value="Casting">
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                                <Setter TargetName="Card" Property="BorderThickness" Value="2"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Button.Template>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Width="44" Height="44" CornerRadius="12" Background="#E6E9F2" ClipToBounds="True">
+                        <Grid>
+                            <TextBlock Text="&#xE7F4;" FontFamily="{StaticResource IconFont}" FontSize="20"
+                                       Foreground="#4A5268" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Border Background="#E6E9F2" CornerRadius="12" Visibility="{Binding HasIcon, Converter={StaticResource BoolToVis}}">
+                                <Image Source="{Binding Icon}" Margin="7" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            </Border>
+                        </Grid>
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="12,0,10,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Details}" FontSize="11.5" Margin="0,3,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <Border x:Name="Chip" Grid.Column="2" CornerRadius="11" Padding="11,6" VerticalAlignment="Center"
+                            Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse x:Name="ChipDot" Width="8" Height="8" Margin="0,0,7,0" VerticalAlignment="Center"
+                                     Fill="{StaticResource SuccessBrush}" Visibility="Collapsed"/>
+                            <TextBlock x:Name="ChipText" Text="{Binding ActionText}" FontSize="11.5" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Button>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding State}" Value="Connecting">
+                    <Setter TargetName="ChipText" Property="Foreground" Value="{StaticResource MutedBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding State}" Value="Casting">
+                    <Setter TargetName="ChipDot" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="Chip" Property="Background" Value="#1A22C55E"/>
+                    <Setter TargetName="Chip" Property="BorderBrush" Value="#5522C55E"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <Style x:Key="LiveDot" TargetType="Ellipse">
+            <Setter Property="Width" Value="8"/>
+            <Setter Property="Height" Value="8"/>
+            <Setter Property="Fill" Value="{StaticResource SuccessBrush}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Style.Triggers>
+                <EventTrigger RoutedEvent="Loaded">
+                    <BeginStoryboard>
+                        <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                            <DoubleAnimation Storyboard.TargetProperty="Opacity" From="1" To="0.3" Duration="0:0:0.8"/>
+                        </Storyboard>
+                    </BeginStoryboard>
+                </EventTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="TimeText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#E9ECF3"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI"/>
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid x:Name="Root">
+        <Grid.RowDefinitions>
+            <RowDefinition x:Name="TitleRow" Height="44"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- ===== Barra de título ===== -->
+        <Grid x:Name="TitleBar" Grid.Row="0" Background="{StaticResource BgBrush}">
+            <StackPanel Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
+                <Border Width="24" Height="24" CornerRadius="7" Background="{StaticResource AccentBrush}">
+                    <TextBlock Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="White"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" Margin="1,0,0,0"/>
+                </Border>
+                <TextBlock Text="TV Player" Margin="10,0,0,0" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock x:Name="WindowFileText" Margin="12,0,0,0" FontSize="12.5" Foreground="{StaticResource MutedBrush}"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="560"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="OpenButton" Style="{StaticResource GhostButton}" Height="32" Padding="12,0" Margin="0,0,8,0"
+                        Click="Open_Click" WindowChrome.IsHitTestVisibleInChrome="True" Focusable="False" ToolTip="Abrir filme (Ctrl+O)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE838;" FontFamily="{StaticResource IconFont}" FontSize="14" VerticalAlignment="Center"/>
+                        <TextBlock Text="Abrir" Margin="8,0,0,0" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="CastTitleButton" Style="{StaticResource GhostButton}" Height="32" Padding="12,0" Margin="0,0,10,0"
+                        Click="TogglePanel_Click" WindowChrome.IsHitTestVisibleInChrome="True" Focusable="False" ToolTip="Transmitir para a TV">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse x:Name="TitleLiveDot" Style="{StaticResource LiveDot}" Margin="0,0,8,0" Visibility="Collapsed"/>
+                        <TextBlock Text="&#xEC15;" FontFamily="{StaticResource IconFont}" FontSize="14" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="CastTitleText" Text="Transmitir" Margin="8,0,0,0" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource CaptionButton}" Content="&#xE921;" Click="Minimize_Click" WindowChrome.IsHitTestVisibleInChrome="True" Focusable="False"/>
+                <Button x:Name="MaxButton" Style="{StaticResource CaptionButton}" Content="&#xE922;" Click="Maximize_Click" WindowChrome.IsHitTestVisibleInChrome="True" Focusable="False"/>
+                <Button Style="{StaticResource CloseButton}" Content="&#xE8BB;" Click="Close_Click" WindowChrome.IsHitTestVisibleInChrome="True" Focusable="False"/>
+            </StackPanel>
+        </Grid>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- ===== Vídeo + controlos sobrepostos ===== -->
+            <Border Background="Black">
+                <vlc:VideoView x:Name="Video" Background="Black">
+                    <Grid x:Name="Overlay" Background="#01000000" AllowDrop="True" Drop="OnDrop" Focusable="True"
+                          MouseMove="Overlay_MouseMove" MouseLeftButtonDown="Overlay_MouseDown" PreviewKeyDown="OnKeyDown"
+                          TextElement.Foreground="{StaticResource TextBrush}" TextElement.FontFamily="{StaticResource UiFont}"
+                          TextOptions.TextFormattingMode="Display">
+
+                        <!-- Sem filme -->
+                        <Grid x:Name="EmptyState" Background="{StaticResource BgBrush}">
+                            <Border Style="{StaticResource Card}" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="44,40" Width="460">
+                                <StackPanel>
+                                    <Grid Width="96" Height="96" HorizontalAlignment="Center">
+                                        <Ellipse Fill="{StaticResource AccentBrush}" Opacity="0.16"/>
+                                        <Ellipse Margin="14" Fill="{StaticResource AccentBrush}">
+                                            <Ellipse.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="0" Color="#7C5CFF" Opacity="0.5"/></Ellipse.Effect>
+                                        </Ellipse>
+                                        <TextBlock Text="&#xE8B2;" FontFamily="{StaticResource IconFont}" FontSize="28" Foreground="White"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Grid>
+                                    <TextBlock Text="Abre um filme" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,22,0,0"/>
+                                    <TextBlock Text="Vê no PC ou envia para a TV — as legendas .srt com o mesmo nome são encontradas automaticamente."
+                                               Foreground="{StaticResource MutedBrush}" FontSize="13.5" TextWrapping="Wrap" TextAlignment="Center"
+                                               Margin="0,10,0,26" LineHeight="20"/>
+                                    <Button Style="{StaticResource PrimaryButton}" Click="Open_Click" HorizontalAlignment="Center" Padding="30,0" Height="48" Focusable="False">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE838;" FontFamily="{StaticResource IconFont}" FontSize="15" VerticalAlignment="Center"/>
+                                            <TextBlock Text="Escolher ficheiro…" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <TextBlock Text="ou arrasta um .mkv / .mp4 para aqui" Foreground="{StaticResource MutedBrush}" FontSize="12"
+                                               HorizontalAlignment="Center" Margin="0,14,0,0"/>
+                                    <ItemsControl x:Name="RecentList" Margin="0,22,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- A reproduzir na TV -->
+                        <Grid x:Name="CastOverlay" Visibility="Collapsed">
+                            <Grid.Background>
+                                <RadialGradientBrush Center="0.5,0.45" RadiusX="0.75" RadiusY="0.75">
+                                    <GradientStop Color="#F21B1640" Offset="0"/>
+                                    <GradientStop Color="#FA0B0D12" Offset="1"/>
+                                </RadialGradientBrush>
+                            </Grid.Background>
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,90">
+                                <Grid Width="120" Height="120" HorizontalAlignment="Center">
+                                    <Ellipse Fill="{StaticResource AccentBrush}" Opacity="0.14"/>
+                                    <Ellipse Margin="18" Fill="{StaticResource AccentBrush}">
+                                        <Ellipse.Effect><DropShadowEffect BlurRadius="30" ShadowDepth="0" Color="#7C5CFF" Opacity="0.6"/></Ellipse.Effect>
+                                    </Ellipse>
+                                    <TextBlock Text="&#xE7F4;" FontFamily="{StaticResource IconFont}" FontSize="34" Foreground="White"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Grid>
+                                <TextBlock Text="A reproduzir na TV" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}"
+                                           HorizontalAlignment="Center" Margin="0,24,0,0"/>
+                                <TextBlock x:Name="CastDeviceText" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+                                    <Ellipse x:Name="CastStateDot" Style="{StaticResource LiveDot}" Margin="0,0,8,0"/>
+                                    <TextBlock x:Name="CastStateText" FontSize="13.5" Foreground="#C9CEDA"/>
+                                </StackPanel>
+                                <TextBlock x:Name="CastInfoText" FontSize="12" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Aviso rápido -->
+                        <Border x:Name="Toast" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,22,0,0"
+                                CornerRadius="12" Padding="18,11" Background="#F2242A3D" BorderBrush="{StaticResource LineBrush}" BorderThickness="1"
+                                Visibility="Collapsed" IsHitTestVisible="False" MaxWidth="560">
+                            <TextBlock x:Name="ToastText" FontSize="13" TextWrapping="Wrap"/>
+                        </Border>
+
+                        <!-- Indicador grande de play/pause / volume (feedback de teclado) -->
+                        <Border x:Name="FlashBadge" HorizontalAlignment="Center" VerticalAlignment="Center" Width="86" Height="86" CornerRadius="43"
+                                Background="#99000000" Opacity="0" IsHitTestVisible="False">
+                            <TextBlock x:Name="FlashText" FontFamily="{StaticResource IconFont}" FontSize="30" Foreground="White"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+
+                        <!-- ===== Barra de controlos ===== -->
+                        <Border x:Name="ControlBar" VerticalAlignment="Bottom" Padding="26,60,26,16" Visibility="Collapsed">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#00000000" Offset="0"/>
+                                    <GradientStop Color="#B3000000" Offset="0.55"/>
+                                    <GradientStop Color="#E6000000" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- linha temporal -->
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="TimeText" Style="{StaticResource TimeText}" Text="0:00:00" MinWidth="64"/>
+                                    <Grid Grid.Column="1" Margin="14,0">
+                                        <Slider x:Name="Timeline" Style="{StaticResource Timeline}" Minimum="0" Maximum="1"
+                                                PreviewMouseDown="Timeline_MouseDown" PreviewMouseUp="Timeline_MouseUp"
+                                                ValueChanged="Timeline_ValueChanged" MouseMove="Timeline_MouseMove" MouseLeave="Timeline_MouseLeave" LostMouseCapture="Timeline_LostMouseCapture"/>
+                                        <Canvas IsHitTestVisible="False">
+                                            <Border x:Name="HoverBubble" Canvas.Top="-34" CornerRadius="8" Padding="9,4" Background="#F2242A3D"
+                                                    BorderBrush="{StaticResource LineBrush}" BorderThickness="1" Visibility="Collapsed">
+                                                <TextBlock x:Name="HoverText" Style="{StaticResource TimeText}" FontSize="12"/>
+                                            </Border>
+                                        </Canvas>
+                                    </Grid>
+                                    <TextBlock x:Name="DurationText" Grid.Column="2" Style="{StaticResource TimeText}" Text="0:00:00"
+                                               Foreground="#B0B7C6" Cursor="Hand" MouseLeftButtonDown="Duration_Click"
+                                               ToolTip="Clica para alternar entre duração e tempo restante" MinWidth="64" TextAlignment="Right"/>
+                                </Grid>
+
+                                <!-- botões -->
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button x:Name="BackButton" Style="{StaticResource IconButton}" Content="&#xE7A7;" Click="Back_Click" ToolTip="Recuar 10 s (←)"/>
+                                        <Button x:Name="PlayButton" Style="{StaticResource PlayButton}" Content="&#xE768;" Click="PlayPause_Click" Margin="6,0" ToolTip="Reproduzir / pausa (espaço)"/>
+                                        <Button x:Name="FwdButton" Style="{StaticResource IconButton}" Content="&#xE7A6;" Click="Forward_Click" ToolTip="Avançar 10 s (→)"/>
+                                        <Button Style="{StaticResource IconButton}" Content="&#xE71A;" Click="Stop_Click" Margin="4,0,0,0" ToolTip="Parar"/>
+                                        <Button x:Name="MuteButton" Style="{StaticResource IconButton}" Content="&#xE767;" Click="Mute_Click" Margin="10,0,0,0" ToolTip="Som (M)"/>
+                                        <Slider x:Name="VolumeSlider" Width="100" Minimum="0" Maximum="100" Value="80" VerticalAlignment="Center"
+                                                Margin="2,0,0,0" ValueChanged="Volume_ValueChanged" Focusable="False" Style="{StaticResource Timeline}"/>
+                                        <TextBlock x:Name="VolumeText" Style="{StaticResource TimeText}" FontSize="12" Foreground="#B0B7C6" Margin="10,0,0,0" MinWidth="30"/>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="22,0">
+                                        <TextBlock x:Name="TitleText" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
+                                        <TextBlock x:Name="SubTitleText" FontSize="11.5" Foreground="#B0B7C6" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button x:Name="SubsButton" Style="{StaticResource IconButton}" Content="&#xE7F0;" Click="Subs_Click" ToolTip="Legendas (S)"/>
+                                        <Button x:Name="AudioButton" Style="{StaticResource IconButton}" Content="&#xE8D6;" Click="Audio_Click" ToolTip="Faixa de áudio"/>
+                                        <Button x:Name="CastButton" Style="{StaticResource IconButton}" Click="TogglePanel_Click" ToolTip="Transmitir para a TV">
+                                            <Grid>
+                                                <TextBlock Text="&#xEC15;"/>
+                                                <Ellipse x:Name="CastButtonDot" Width="7" Height="7" Fill="{StaticResource SuccessBrush}" HorizontalAlignment="Right"
+                                                         VerticalAlignment="Top" Margin="0,-3,-5,0" Visibility="Collapsed"/>
+                                            </Grid>
+                                        </Button>
+                                        <Button x:Name="FullButton" Style="{StaticResource IconButton}" Content="&#xE740;" Click="Fullscreen_Click" ToolTip="Ecrã inteiro (F)"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <!-- Menus (legendas / áudio) -->
+                        <Popup x:Name="SubsPopup" Placement="Top" HorizontalOffset="-300"
+                               VerticalOffset="-10" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+                            <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1"
+                                    CornerRadius="16" Padding="10" Width="360" Margin="12">
+                                <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.5"/></Border.Effect>
+                                <StackPanel>
+                                    <TextBlock Text="LEGENDAS" Style="{StaticResource Label}" Margin="12,6,0,8"/>
+                                    <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto">
+                                        <StackPanel x:Name="SubsList"/>
+                                    </ScrollViewer>
+                                    <Button Style="{StaticResource GhostButton}" Height="36" Margin="0,10,0,2" Click="LoadSrt_Click" Focusable="False">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE8E5;" FontFamily="{StaticResource IconFont}" FontSize="13" VerticalAlignment="Center"/>
+                                            <TextBlock Text="Carregar ficheiro .srt…" Margin="8,0,0,0" FontSize="12.5" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+                        <Popup x:Name="AudioPopup" Placement="Top" HorizontalOffset="-260"
+                               VerticalOffset="-10" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+                            <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1"
+                                    CornerRadius="16" Padding="10" Width="320" Margin="12">
+                                <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.5"/></Border.Effect>
+                                <StackPanel>
+                                    <TextBlock Text="ÁUDIO" Style="{StaticResource Label}" Margin="12,6,0,8"/>
+                                    <StackPanel x:Name="AudioList"/>
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+                    </Grid>
+                </vlc:VideoView>
+            </Border>
+
+            <!-- ===== Painel "Transmitir" ===== -->
+            <Border x:Name="SidePanel" Grid.Column="1" Width="370" Background="{StaticResource SurfaceBrush}"
+                    BorderBrush="{StaticResource LineBrush}" BorderThickness="1,0,0,0" Visibility="Collapsed">
+                <Grid Margin="20,18,20,20">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Grid>
+                        <StackPanel>
+                            <TextBlock Text="Transmitir para a TV" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Escolhe um dispositivo para começar" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                            <Button x:Name="SearchButton" Style="{StaticResource GhostButton}" Width="36" Height="36" Padding="0" Click="Search_Click"
+                                    ToolTip="Procurar outra vez" Focusable="False">
+                                <TextBlock Text="&#xE72C;" FontFamily="{StaticResource IconFont}" FontSize="14" RenderTransformOrigin="0.5,0.5">
+                                    <TextBlock.RenderTransform><RotateTransform x:Name="SpinRotate"/></TextBlock.RenderTransform>
+                                </TextBlock>
+                            </Button>
+                            <Button Style="{StaticResource GhostButton}" Width="36" Height="36" Padding="0" Margin="8,0,0,0" Click="TogglePanel_Click"
+                                    ToolTip="Fechar" Focusable="False">
+                                <TextBlock Text="&#xE8BB;" FontFamily="{StaticResource IconFont}" FontSize="11"/>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock x:Name="DevicesLabel" Grid.Row="1" Text="DISPOSITIVOS NA REDE" Style="{StaticResource Label}" Margin="0,22,0,10"/>
+
+                    <Grid Grid.Row="2">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="DeviceList" ItemTemplate="{StaticResource DeviceTemplate}"/>
+                        </ScrollViewer>
+                        <StackPanel x:Name="DevicesEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,0,40">
+                            <Grid Width="90" Height="90">
+                                <Ellipse Stroke="{StaticResource AccentSolidBrush}" StrokeThickness="2" Opacity="0.35" x:Name="PulseRing"
+                                         RenderTransformOrigin="0.5,0.5">
+                                    <Ellipse.RenderTransform><ScaleTransform/></Ellipse.RenderTransform>
+                                    <Ellipse.Triggers>
+                                        <EventTrigger RoutedEvent="Loaded">
+                                            <BeginStoryboard>
+                                                <Storyboard RepeatBehavior="Forever">
+                                                    <DoubleAnimation Storyboard.TargetProperty="RenderTransform.ScaleX" From="0.4" To="1" Duration="0:0:1.6"/>
+                                                    <DoubleAnimation Storyboard.TargetProperty="RenderTransform.ScaleY" From="0.4" To="1" Duration="0:0:1.6"/>
+                                                    <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0.7" To="0" Duration="0:0:1.6"/>
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </EventTrigger>
+                                    </Ellipse.Triggers>
+                                </Ellipse>
+                                <Border Width="46" Height="46" CornerRadius="23" Background="{StaticResource Surface3Brush}">
+                                    <TextBlock Text="&#xE7F4;" FontFamily="{StaticResource IconFont}" FontSize="19" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Grid>
+                            <TextBlock x:Name="DevicesEmptyText" Text="A procurar TVs…" HorizontalAlignment="Center" Margin="0,14,0,0" Foreground="{StaticResource MutedBrush}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Opções / estado da transmissão -->
+                    <Border Grid.Row="3" Background="{StaticResource Surface2Brush}" CornerRadius="14" Padding="16" Margin="0,12,0,0"
+                            BorderBrush="{StaticResource LineBrush}" BorderThickness="1">
+                        <StackPanel>
+                            <TextBlock Text="QUALIDADE NA TV" Style="{StaticResource Label}"/>
+                            <Border Background="{StaticResource SurfaceBrush}" CornerRadius="11" Padding="3">
+                                <UniformGrid Columns="2">
+                                    <RadioButton x:Name="ModeOriginal" Style="{StaticResource Segment}" GroupName="CastMode" Content="Original" Checked="Mode_Changed"/>
+                                    <RadioButton x:Name="ModeCompatible" Style="{StaticResource Segment}" GroupName="CastMode" Content="Compatível" Checked="Mode_Changed"/>
+                                </UniformGrid>
+                            </Border>
+                            <TextBlock x:Name="ModeHint" FontSize="11.5" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="2,10,0,0" LineHeight="17"/>
+                            <CheckBox x:Name="BurnToggle" Style="{StaticResource Toggle}" Margin="0,14,0,0" Checked="Burn_Changed" Unchecked="Burn_Changed">
+                                <StackPanel>
+                                    <TextBlock Text="Gravar legendas na imagem"/>
+                                    <TextBlock Text="Para TVs que não mostram legendas externas" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </CheckBox>
+                            <Button x:Name="StopCastButton" Margin="0,16,0,0" Height="42" Click="StopCast_Click" Visibility="Collapsed" Focusable="False"
+                                    Style="{StaticResource PrimaryButton}" Background="{StaticResource DangerGradient}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE71A;" FontFamily="{StaticResource IconFont}" FontSize="13" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Parar transmissão" Margin="9,0,0,0" FontSize="13.5" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>
