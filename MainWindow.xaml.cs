@@ -78,6 +78,9 @@ public partial class MainWindow : Window
         // (os menus vivem dentro da janela do vídeo: ligação feita aqui, por código)
         SubsPopup.PlacementTarget = SubsButton;
         AudioPopup.PlacementTarget = AudioButton;
+        AspectPopup.PlacementTarget = AspectButton;
+        // Preencher / Esticar dependem do tamanho da janela do vídeo
+        Video.SizeChanged += (_, _) => { if (_aspect is AspectMode.Fill or AspectMode.Stretch) ApplyLocalAspect(); };
         DeviceList.ItemsSource = _devices;
         _devices.CollectionChanged += (_, _) => DevicesEmpty.Visibility = _devices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
@@ -155,6 +158,9 @@ public partial class MainWindow : Window
         _subOptions = [];
         _sub = SubtitleOption.Off;
         _audio = null;
+        _aspect = AspectMode.Original; // cada filme começa no seu rácio
+        ApplyLocalAspect();
+        AspectButton.Foreground = (Brush)FindResource("TextBrush");
         _settings.LastFolder = Path.GetDirectoryName(path);
         _settings.Recent.RemoveAll(r => r.Equals(path, StringComparison.OrdinalIgnoreCase));
         _settings.Recent.Insert(0, path);
@@ -352,7 +358,7 @@ public partial class MainWindow : Window
                 Margin = new Thickness(0, 3, 0, 0), LineHeight = 16,
             });
         var rb = new RadioButton { Style = (Style)FindResource("MenuOption"), Content = sp, IsChecked = selected, Margin = new Thickness(0, 0, 0, 2) };
-        rb.Click += (_, _) => { SubsPopup.IsOpen = false; AudioPopup.IsOpen = false; onSelect(); };
+        rb.Click += (_, _) => { SubsPopup.IsOpen = false; AudioPopup.IsOpen = false; AspectPopup.IsOpen = false; onSelect(); };
         return rb;
     }
 
@@ -391,6 +397,55 @@ public partial class MainWindow : Window
         ShowToast(opts.Count > 1
             ? $"{opts.Count} línguas neste ficheiro: {string.Join(", ", opts.Select(o => o.Title))} — muda em Legendas"
             : $"Legendas: {opts[0].Title}");
+    }
+
+    // ---------- rácio ----------
+
+    private AspectMode _aspect = AspectMode.Original;
+
+    private void Aspect_Click(object sender, RoutedEventArgs e)
+    {
+        AspectList.Children.Clear();
+        foreach (var a in Aspects.All)
+            AspectList.Children.Add(MenuOption(Aspects.Title(a), Aspects.Detail(a), a == _aspect, () => SelectAspect(a)));
+        AspectPopup.IsOpen = true;
+    }
+
+    private void CycleAspect()
+    {
+        int i = Array.IndexOf(Aspects.All, _aspect);
+        SelectAspect(Aspects.All[(i + 1) % Aspects.All.Length]);
+        ShowToast("Rácio: " + Aspects.Title(_aspect));
+    }
+
+    private void SelectAspect(AspectMode a)
+    {
+        if (a == _aspect) return;
+        var before = _aspect;
+        _aspect = a;
+        ApplyLocalAspect();
+        AspectButton.Foreground = a == AspectMode.Original
+            ? (Brush)FindResource("TextBrush")
+            : new SolidColorBrush(Color.FromRgb(0x00, 0xC2, 0xFF));
+        if (_tv != null)
+        {
+            // Na TV o rácio só se consegue convertendo a imagem (modo Compatível); voltar a Original repõe o modo escolhido.
+            if (a != AspectMode.Original && before == AspectMode.Original && ModeCompatible.IsChecked != true)
+                ShowToast($"Rácio {Aspects.Title(a)}: na TV a imagem passa a ser convertida (modo Compatível).");
+            RestartCastAtCurrent();
+        }
+        UpdateCastInfo();
+    }
+
+    private void ApplyLocalAspect()
+    {
+        try
+        {
+            var (ar, crop) = Aspects.ForVlc(_aspect, Video.ActualWidth, Video.ActualHeight);
+            _mp.CropGeometry = crop;
+            _mp.AspectRatio = ar;
+        }
+        catch (Exception ex) { Log.Write("rácio local: " + ex.Message); }
     }
 
     private void Audio_Click(object sender, RoutedEventArgs e)
@@ -696,7 +751,7 @@ public partial class MainWindow : Window
 
     private void AutoHideControls()
     {
-        if (_tv != null || !_mp.IsPlaying || SubsPopup.IsOpen || AudioPopup.IsOpen || ControlBar.IsMouseOver || _dragging)
+        if (_tv != null || !_mp.IsPlaying || SubsPopup.IsOpen || AudioPopup.IsOpen || AspectPopup.IsOpen || ControlBar.IsMouseOver || _dragging)
         {
             _hideTimer.Start();
             return;
@@ -748,9 +803,10 @@ public partial class MainWindow : Window
             case Key.Down: ChangeVolume(-5); break;
             case Key.M: ToggleMute(); break;
             case Key.F or Key.F11: ToggleFullscreen(); break;
-            case Key.Escape when SubsPopup.IsOpen || AudioPopup.IsOpen: SubsPopup.IsOpen = AudioPopup.IsOpen = false; break;
+            case Key.Escape when SubsPopup.IsOpen || AudioPopup.IsOpen || AspectPopup.IsOpen: SubsPopup.IsOpen = AudioPopup.IsOpen = AspectPopup.IsOpen = false; break;
             case Key.Escape when _fullscreen: ToggleFullscreen(); break;
             case Key.S when !ctrl: CycleSubtitle(); break;
+            case Key.A when !ctrl: CycleAspect(); break;
             case Key.O when ctrl: Open_Click(this, new RoutedEventArgs()); break;
             case Key.T when !ctrl: TogglePanel_Click(this, new RoutedEventArgs()); break;
             default: return;
@@ -971,7 +1027,7 @@ public partial class MainWindow : Window
             catch (Exception ex) { ShowToast(ex.Message); }
         }
         var mode = ModeCompatible.IsChecked == true ? VideoMode.Compatible : VideoMode.Original;
-        return new CastRequest(_media!, start, _audio, cues, mode, BurnToggle.IsChecked == true);
+        return new CastRequest(_media!, start, _audio, cues, mode, BurnToggle.IsChecked == true, Aspect: _aspect);
     }
 
     /// <summary>Recomeça o stream na TV a partir de <paramref name="start"/> (avançar/recuar, outra faixa, outro modo).</summary>
@@ -1107,6 +1163,7 @@ public partial class MainWindow : Window
         var req = _tv.Current;
         var mode = req != null ? TvSession.EffectiveMode(req) : (ModeCompatible.IsChecked == true ? VideoMode.Compatible : VideoMode.Original);
         var parts = new List<string> { mode == VideoMode.Original ? $"Original · {_media.VideoSummary}" : "Compatível · H.264 1080p" };
+        if (_aspect != AspectMode.Original) parts.Add("rácio " + Aspects.Title(_aspect));
         if (_sub.Source != SubtitleSource.None)
             parts.Add(!_sub.CanCast ? "legendas só no PC"
                 : $"legendas {_sub.Title}{(BurnToggle.IsChecked == true && mode == VideoMode.Compatible ? " (na imagem)" : "")}");

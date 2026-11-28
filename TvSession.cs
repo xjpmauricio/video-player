@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net;
@@ -25,7 +25,9 @@ public sealed record CastRequest(
     VideoMode Mode,
     /// <summary>true = legendas desenhadas na imagem (só no modo compatível); false = a TV mostra-as.</summary>
     bool BurnSubtitles,
-    int BitrateMbps = 16);
+    int BitrateMbps = 16,
+    /// <summary>Rácio pedido pelo utilizador; diferente de Original obriga ao modo Compatível (é preciso re-codificar).</summary>
+    AspectMode Aspect = AspectMode.Original);
 
 public sealed record TvStatus(string State, TimeSpan Position, bool PositionKnown);
 
@@ -95,7 +97,7 @@ public sealed class TvSession : IAsyncDisposable
     /// <summary>Começa (ou recomeça noutro instante / com outras faixas) a reprodução na TV.</summary>
     public async Task PlayAsync(CastRequest req, CancellationToken ct)
     {
-        if (req.Mode == VideoMode.Compatible || NeedsVideoTranscode(req.Media))
+        if (EffectiveMode(req) == VideoMode.Compatible) // inclui "Original + rácio", que também re-codifica
             _encoder ??= await Ffmpeg.H264EncoderAsync().WaitAsync(ct);
 
         var gen = new Generation { Id = Interlocked.Increment(ref _genCounter), Request = req };
@@ -151,7 +153,7 @@ public sealed class TvSession : IAsyncDisposable
     public static bool NeedsVideoTranscode(MediaInfo m) => !VideoCopyable(m);
 
     public static VideoMode EffectiveMode(CastRequest r) =>
-        r.Mode == VideoMode.Compatible || !VideoCopyable(r.Media) ? VideoMode.Compatible : VideoMode.Original;
+        r.Mode == VideoMode.Compatible || r.Aspect != AspectMode.Original || !VideoCopyable(r.Media) ? VideoMode.Compatible : VideoMode.Original;
 
     private string BuildArgs(Generation gen)
     {
@@ -181,6 +183,8 @@ public sealed class TvSession : IAsyncDisposable
                 vf.Add($"zscale=w=-2:h={h}:t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv");
             else if (m.Height > 1080)
                 vf.Add($"scale=-2:{h}:flags=bicubic");
+            // rácio escolhido (a TV é 16:9: o resultado é sempre 1920×1080, com barras quando preciso)
+            if (Aspects.FfmpegFilter(r.Aspect) is string af) vf.Add(af);
             if (gen.BurnSrtPath != null)
                 vf.Add($"subtitles={Path.GetFileName(gen.BurnSrtPath)}:force_style='FontName=Segoe UI,FontSize=22,Outline=1.2,Shadow=0.6,MarginV=28'");
             vf.Add("format=yuv420p");

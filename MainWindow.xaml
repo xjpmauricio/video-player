@@ -1,4 +1,4 @@
-<Window x:Class="TvPlayer.MainWindow"
+﻿<Window x:Class="TvPlayer.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:TvPlayer"
@@ -295,6 +295,7 @@
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                         <Button x:Name="SubsButton" Style="{StaticResource IconButton}" Content="&#xE7F0;" Click="Subs_Click" ToolTip="Legendas (S)"/>
                                         <Button x:Name="AudioButton" Style="{StaticResource IconButton}" Content="&#xE8D6;" Click="Audio_Click" ToolTip="Faixa de áudio"/>
+                                        <Button x:Name="AspectButton" Style="{StaticResource IconButton}" Content="&#xE799;" Click="Aspect_Click" ToolTip="Rácio da imagem (A)"/>
                                         <Button x:Name="CastButton" Style="{StaticResource IconButton}" Click="TogglePanel_Click" ToolTip="Transmitir para a TV">
                                             <Grid>
                                                 <TextBlock Text="&#xEC15;"/>
@@ -336,6 +337,17 @@
                                 <StackPanel>
                                     <TextBlock Text="ÁUDIO" Style="{StaticResource Label}" Margin="12,6,0,8"/>
                                     <StackPanel x:Name="AudioList"/>
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+                        <Popup x:Name="AspectPopup" Placement="Top" HorizontalOffset="-280"
+                               VerticalOffset="-10" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+                            <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1"
+                                    CornerRadius="16" Padding="10" Width="340" Margin="12">
+                                <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.5"/></Border.Effect>
+                                <StackPanel>
+                                    <TextBlock Text="RÁCIO DA IMAGEM" Style="{StaticResource Label}" Margin="12,6,0,8"/>
+                                    <StackPanel x:Name="AspectList"/>
                                 </StackPanel>
                             </Border>
                         </Popup>
