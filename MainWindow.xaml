@@ -428,6 +428,11 @@
                                 </UniformGrid>
                             </Border>
                             <TextBlock x:Name="ModeHint" FontSize="11.5" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="2,10,0,0" LineHeight="17"/>
+
+                            <TextBlock Text="RÁCIO DA IMAGEM" Style="{StaticResource Label}" Margin="0,16,0,8"/>
+                            <Border Background="{StaticResource SurfaceBrush}" CornerRadius="11" Padding="3">
+                                <UniformGrid x:Name="AspectSegments" Columns="3"/>
+                            </Border>
                             <CheckBox x:Name="BurnToggle" Style="{StaticResource Toggle}" Margin="0,14,0,0" Checked="Burn_Changed" Unchecked="Burn_Changed">
                                 <StackPanel>
                                     <TextBlock Text="Gravar legendas na imagem"/>

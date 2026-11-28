@@ -79,6 +79,7 @@ public partial class MainWindow : Window
         SubsPopup.PlacementTarget = SubsButton;
         AudioPopup.PlacementTarget = AudioButton;
         AspectPopup.PlacementTarget = AspectButton;
+        BuildAspectSegments();
         // Preencher / Esticar dependem do tamanho da janela do vídeo
         Video.SizeChanged += (_, _) => { if (_aspect is AspectMode.Fill or AspectMode.Stretch) ApplyLocalAspect(); };
         DeviceList.ItemsSource = _devices;
@@ -160,6 +161,7 @@ public partial class MainWindow : Window
         _audio = null;
         _aspect = AspectMode.Original; // cada filme começa no seu rácio
         ApplyLocalAspect();
+        SyncAspectSegments();
         AspectButton.Foreground = (Brush)FindResource("TextBrush");
         _settings.LastFolder = Path.GetDirectoryName(path);
         _settings.Recent.RemoveAll(r => r.Equals(path, StringComparison.OrdinalIgnoreCase));
@@ -424,6 +426,7 @@ public partial class MainWindow : Window
         var before = _aspect;
         _aspect = a;
         ApplyLocalAspect();
+        SyncAspectSegments();
         AspectButton.Foreground = a == AspectMode.Original
             ? (Brush)FindResource("TextBrush")
             : new SolidColorBrush(Color.FromRgb(0x00, 0xC2, 0xFF));
@@ -435,6 +438,31 @@ public partial class MainWindow : Window
             RestartCastAtCurrent();
         }
         UpdateCastInfo();
+    }
+
+    // Os mesmos rácios no painel "Transmitir" (botões segmentados), sempre em sintonia com o menu do leitor.
+    private bool _syncingAspect;
+
+    private void BuildAspectSegments()
+    {
+        foreach (var a in Aspects.All)
+        {
+            var rb = new RadioButton
+            {
+                Style = (Style)FindResource("Segment"), GroupName = "AspectPanel", Tag = a,
+                Content = Aspects.Title(a), ToolTip = Aspects.Detail(a), IsChecked = a == _aspect,
+            };
+            rb.Checked += (_, _) => { if (!_syncingAspect) SelectAspect(a); };
+            AspectSegments.Children.Add(rb);
+        }
+    }
+
+    private void SyncAspectSegments()
+    {
+        _syncingAspect = true;
+        foreach (var rb in AspectSegments.Children.OfType<RadioButton>())
+            rb.IsChecked = (AspectMode)rb.Tag == _aspect;
+        _syncingAspect = false;
     }
 
     private void ApplyLocalAspect()
