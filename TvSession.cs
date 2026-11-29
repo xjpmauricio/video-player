@@ -203,8 +203,11 @@ public sealed class TvSession : IAsyncDisposable
         }
 
         var acodec = r.Audio?.Codec ?? m.Audio.FirstOrDefault()?.Codec ?? "aac";
-        if (AudioCopyable(acodec)) a.Append("-c:a copy ");
-        else a.Append("-c:a ac3 -b:a 640k "); // DTS / TrueHD / FLAC → AC3 5.1 (as TVs recentes não leem DTS)
+        // No modo Compatível o vídeo é re-codificado e começa exatamente no instante pedido; o áudio copiado começaria
+        // no ponto de corte anterior (até vários segundos antes) e o leitor da Samsung ficava preso a carregar.
+        // Por isso aí o áudio também é re-codificado (fica alinhado). No modo Original vai tudo copiado.
+        if (AudioCopyable(acodec) && mode == VideoMode.Original) a.Append("-c:a copy ");
+        else a.Append("-c:a ac3 -b:a 640k "); // AC3 5.1 (as TVs recentes não leem DTS)
 
         a.Append("-f mpegts -muxdelay 0 -muxpreload 0 -mpegts_flags +resend_headers pipe:1");
         return a.ToString();
